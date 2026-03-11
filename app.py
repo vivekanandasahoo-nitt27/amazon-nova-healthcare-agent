@@ -15,9 +15,15 @@ from appointment.patient_pipeline import process_patient_submission
 from appointment.book_appointment import confirm_booking
 from datetime import date
 from dotenv import load_dotenv
+from report_analyzer import analyze_medical_report
+from severity_engine import classify_bp, classify_sugar, classify_chol
+from health_metrics import save_metric, get_metric_history
+import json
+import pandas as pd
 load_dotenv()
 
 from who_rag import retrieve_who_context
+
 
 
 SYSTEM_PROMPT = """
@@ -34,12 +40,102 @@ Dont respond as an AI model or in markdown
 Mimic an actual doctor not an AI bot
 in last please ask the person for the consult a doctor and give wishesto get well soon
 No preamble start your answer right away
+
+**IMPROTANT 
+1.the problem description should be in one point 
+2. in next section the medication should be suggest 
+3.in last please ask the person for the consult a doctor and give wishesto get well soon 
 """
 
 
 # --------------------------
 # INITIAL PROCESS
 # --------------------------
+
+
+def process_health_dashboard(report_image, user_id):
+
+    result = analyze_medical_report(report_image)
+
+    data = result
+    if "error" in data:
+        return data["error"], "", "", None, None, None
+
+    sys = data.get("systolic_bp")
+    dia = data.get("diastolic_bp")
+    sugar = data.get("blood_sugar")
+    chol = data.get("cholesterol")
+
+    if not all([sys, dia, sugar, chol]):
+        return "Extraction failed", "", "", None, None, None
+
+    bp_status = classify_bp(sys, dia)
+    sugar_status = classify_sugar(sugar)
+    chol_status = classify_chol(chol)
+
+    save_metric(user_id, "blood_pressure", f"{sys}/{dia}")
+    save_metric(user_id,"blood_sugar",sugar)
+    save_metric(user_id,"cholesterol",chol)
+
+    bp_rows = get_metric_history(user_id,"blood_pressure")
+    sugar_rows = get_metric_history(user_id,"blood_sugar")
+    chol_rows = get_metric_history(user_id,"cholesterol")
+    
+    bp_rows = sorted(bp_rows, key=lambda x: x.created_at)
+    sugar_rows = sorted(sugar_rows, key=lambda x: x.created_at)
+    chol_rows = sorted(chol_rows, key=lambda x: x.created_at)
+
+    
+    if len(bp_rows) < 2:
+        bp_history = None
+    else:
+        bp_history = pd.DataFrame([
+            {"date": r.created_at, "value": int(r.value.split("/")[0])}
+            for r in bp_rows
+        ])
+
+    
+    if len(sugar_rows) < 2:
+        sugar_history = None
+    else:
+        sugar_history = pd.DataFrame([
+            {"date": r.created_at, "value": int(r.value)}
+            for r in sugar_rows
+        ])
+
+    if len(chol_rows) < 2:
+        chol_history = None
+    else:
+        chol_history = pd.DataFrame([
+            {"date": r.created_at, "value": int(r.value)}
+            for r in chol_rows
+        ])
+
+    bp_card = f"""
+    ### Blood Pressure
+    {bp_status}
+
+    {sys}/{dia} mmHg
+    """
+    sugar_card = f"""
+    ### Blood Sugar
+    {sugar_status}
+
+    {sugar} mg/dL
+    """
+    chol_card = f"""
+    ### Cholesterol
+    {chol_status}
+
+    {chol} mg/dL
+    """
+    
+
+    return bp_card, sugar_card, chol_card, bp_history, sugar_history, chol_history
+
+
+
+
 
 def signup(email, password):
     user = create_user(email, password)
@@ -240,9 +336,49 @@ with gr.Blocks(title="AI Doctor with Vision, Voice, and Chat") as demo:
 
 
     
-        with gr.Tab("📄 Previous Reports"):
+        with gr.Tab("📊 My Health Dashboard"):
+            
 
-            gr.Markdown("## Previous Reports")
+                
+
+            # Upload report
+            report_upload = gr.Image(type="filepath", label="Upload Medical Report")
+            analyze_report_btn = gr.Button("Analyze Report")
+
+            gr.Markdown("---")
+
+            # Health metrics row
+            with gr.Row():
+                bp_card = gr.Markdown("### Blood Pressure\nNo Data")
+                sugar_card = gr.Markdown("### Blood Sugar\nNo Data")
+                chol_card = gr.Markdown("### Cholesterol\nNo Data")
+
+            gr.Markdown("### Health Trends")
+            
+            with gr.Row():
+                bp_graph = gr.LinePlot(
+                    x="date",
+                    y="value",
+                    title="Blood Pressure Trend"
+                )
+
+                sugar_graph = gr.LinePlot(
+                    x="date",
+                    y="value",
+                    title="Blood Sugar Trend"
+                )
+
+                chol_graph = gr.LinePlot(
+                    x="date",
+                    y="value",
+                    title="Cholesterol Trend"
+                )
+            gr.Markdown("---")
+
+
+            
+
+            gr.Markdown("## Previous Medical Reports")
 
             load_reports_btn = gr.Button("Load My Reports")
             reports_list = gr.Files(label="Your Previous Reports")
@@ -297,7 +433,7 @@ with gr.Blocks(title="AI Doctor with Vision, Voice, and Chat") as demo:
     fn=signup,
     inputs=[email_input, password_input],
     outputs=[user_state, login_status]
-)
+    )
 
     login_btn.click(
         fn=login,
@@ -346,6 +482,18 @@ with gr.Blocks(title="AI Doctor with Vision, Voice, and Chat") as demo:
     fn=confirm_booking,
     inputs=[user_state, doctor_id_state, appointment_date_input, slot_dropdown],
     outputs=booking_status
+    )
+    analyze_report_btn.click(
+    fn=process_health_dashboard,
+    inputs=[report_upload, user_state],
+    outputs=[
+        bp_card,
+        sugar_card,
+        chol_card,
+        bp_graph,
+        sugar_graph,
+        chol_graph
+    ]
     )
 
 demo.launch(
