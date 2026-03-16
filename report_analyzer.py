@@ -1,87 +1,76 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-import base64
-import os
+import boto3
 import json
 import re
-from groq import Groq
+import os
+import io
+from PIL import Image
 
-MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+bedrock = boto3.client(
+    "bedrock-runtime",
+    region_name="us-east-1"
+)
 
-
-def encode_image(image_path):
-    if not image_path or not os.path.exists(image_path):
-        return None
-
-    with open(image_path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
+VISION_MODEL = "amazon.nova-lite-v1:0"
 
 
 def analyze_medical_report(image_path):
 
-    api_key = os.getenv("GROQ_API_KEY")
-
-    if not api_key:
-        return {"error": "Server configuration error"}
-
-    if not image_path:
+    if not image_path or not os.path.exists(image_path):
         return {"error": "Please upload a report image"}
 
     try:
 
-        encoded = encode_image(image_path)
+        # Convert image to JPEG
+        image = Image.open(image_path).convert("RGB")
 
-        if not encoded:
-            return {"error": "Unable to read image"}
-
-        client = Groq(api_key=api_key)
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG")
+        image_bytes = buffer.getvalue()
 
         prompt = """
-        Extract medical values from this report.
+Extract medical values from this report.
 
-        Find if present:
+Find if present:
 
-        Blood Pressure (systolic and diastolic)
-        Blood Sugar
-        Cholesterol
+Blood Pressure (systolic and diastolic)
+Blood Sugar
+Cholesterol
 
-        Return JSON ONLY like this:
+Return JSON ONLY like this:
 
-        {
-        "systolic_bp": number,
-        "diastolic_bp": number,
-        "blood_sugar": number,
-        "cholesterol": number
-        }
+{
+"systolic_bp": number,
+"diastolic_bp": number,
+"blood_sugar": number,
+"cholesterol": number
+}
 
-        If any value is missing return null.
-        """
+If any value is missing return null.
+"""
 
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}
-                    }
-                ]
-            }
-        ]
-
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=messages
+        response = bedrock.converse(
+            modelId=VISION_MODEL,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"text": prompt},
+                        {
+                            "image": {
+                                "format": "jpeg",
+                                "source": {"bytes": image_bytes}
+                            }
+                        }
+                    ]
+                }
+            ]
         )
 
-        if not response.choices:
-            return {"error": "Could not analyze report"}
+        content = response["output"]["message"]["content"][0]["text"]
 
-        content = response.choices[0].message.content
-
-        # extract JSON safely
         match = re.search(r"\{.*\}", content, re.DOTALL)
 
         if match:

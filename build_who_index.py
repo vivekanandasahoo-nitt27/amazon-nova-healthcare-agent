@@ -1,9 +1,9 @@
 import os
 import fitz  # PyMuPDF
-
+from titan_embedding import TitanEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
-from langchain_openai import OpenAIEmbeddings
+
 
 PDF_PATH = "WHO/who_basic_emergency.pdf"
 INDEX_PATH = "who_index"
@@ -31,10 +31,7 @@ def build_index():
     print(f"Total chunks created: {len(chunks)}")
 
     print("Creating OpenAI embeddings...")
-    embeddings = OpenAIEmbeddings(
-        model="text-embedding-3-small",
-        api_key=os.getenv("OPENAI_API_KEY")
-    )
+    embeddings = TitanEmbeddings()
 
     print("Building FAISS index...")
     vector_store = FAISS.from_texts(chunks, embeddings)

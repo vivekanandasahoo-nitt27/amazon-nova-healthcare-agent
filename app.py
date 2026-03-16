@@ -1,7 +1,7 @@
 import gradio as gr
-from voice_of_the_patient import transcribe_with_groq
+
 from brain_of_the_doctor import analyze_image_with_query
-from voice_of_the_doctor import text_to_speech_with_elevenlabs
+
 from doctor_report import create_medical_report
 from disease_chat import disease_followup_chat
 
@@ -20,6 +20,10 @@ from severity_engine import classify_bp, classify_sugar, classify_chol
 from health_metrics import save_metric, get_metric_history
 import json
 import pandas as pd
+
+
+from voice_of_the_patient import transcribe_with_groq
+from voice_of_the_doctor import text_to_speech_with_elevenlabs
 load_dotenv()
 
 from who_rag import retrieve_who_context
@@ -151,7 +155,7 @@ def login(email, password):
     return user.id, "Login success"
 
 
-def process_initial(audio_filepath, image_filepath, state):
+def process_initial(audio_filepath, image_filepath, language, state):
     state = state or []
 
     if not audio_filepath and not image_filepath:
@@ -162,8 +166,16 @@ def process_initial(audio_filepath, image_filepath, state):
         patient_text = "Analyze this medical image."
 
     who_context = retrieve_who_context(patient_text)
+
+    if not who_context:
+        who_context = "Use standard emergency medical knowledge."
     enhanced_prompt = f"""
     {SYSTEM_PROMPT}
+    IMPORTANT:
+    Respond ONLY in {language}.
+    All explanations, medical advice, and instructions must be in {language}.
+
+    
 
     Use established emergency medical care standards internally when forming your response.
     Do not mention WHO explicitly.
@@ -317,6 +329,14 @@ with gr.Blocks(title="AI Doctor with Vision, Voice, and Chat") as demo:
         with gr.Tab("🩺 Consultation"):
 
             with gr.Row():
+                language_selector = gr.Dropdown(
+                choices=[
+                    "English","Hindi","Tamil","Telugu","Odia",
+                    "Bengali","Kannada","Malayalam","Marathi","Gujarati"
+                ],
+                value="English",
+                label="Patient Language"
+                )
                 audio_input = gr.Audio(
                     sources=["microphone", "upload"],
                     type="filepath",
@@ -443,7 +463,7 @@ with gr.Blocks(title="AI Doctor with Vision, Voice, and Chat") as demo:
     
     submit_btn.click(
         fn=process_initial,
-        inputs=[audio_input, image_input, session_state],
+        inputs=[audio_input, image_input, language_selector, session_state],
         outputs=[user_message, chatbot, audio_output, session_state],
         api_name=False
     )

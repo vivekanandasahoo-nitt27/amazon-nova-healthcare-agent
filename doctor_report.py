@@ -6,7 +6,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-
+from nova_client import nova_reason
 MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 
 
@@ -16,34 +16,23 @@ def format_medical_report_with_groq(doctor_response: str) -> dict:
         return {"observation": doctor_response, "medication": "Consult a doctor."}
 
     try:
-        client = Groq(api_key=api_key)
-
+        
         prompt = f"""
-Return ONLY valid JSON.
-No markdown. No explanation.
+        Return ONLY valid JSON.
+        No markdown. No explanation.
 
-Format:
-{{"observation": "...", "medication": "..."}}
+        Format:
+        {{"observation": "...", "medication": "..."}}
 
-Doctor Response:
-{doctor_response}
-"""
+        Doctor Response:
+        {doctor_response}
+        """
 
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0
-        )
+        structured = nova_reason(prompt)
 
-        if not response.choices:
-            raise ValueError("Empty Groq response")
+        
 
-        content = response.choices[0].message.content.strip()
-
-        if content.startswith("```"):
-            content = content.split("```")[1].strip()
-
-        data = json.loads(content)
+        data = json.loads(structured)
 
         return {
             "observation": data.get("observation", doctor_response),

@@ -1,16 +1,13 @@
 import os
 from langchain_community.vectorstores import FAISS
-from langchain_openai import OpenAIEmbeddings
-from dotenv import load_dotenv
 
+from dotenv import load_dotenv
+from titan_embedding import TitanEmbeddings
 load_dotenv()
 
 INDEX_PATH = "who_index"
 
-embeddings = OpenAIEmbeddings(
-    model="text-embedding-3-small",
-    api_key=os.getenv("OPENAI_API_KEY")
-)
+embeddings = TitanEmbeddings()
 
 print("Loading WHO vector index...")
 
