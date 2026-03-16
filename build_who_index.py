@@ -1,8 +1,15 @@
 import os
 import fitz  # PyMuPDF
-from titan_embedding import TitanEmbeddings
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
+
+
+from titan_embedding import TitanEmbeddings
+
+
+
+
 
 
 PDF_PATH = "WHO/who_basic_emergency.pdf"
